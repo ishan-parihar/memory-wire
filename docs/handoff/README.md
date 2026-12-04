@@ -54,7 +54,8 @@ Deeper references, only when a hypothesis points there: `docs/EVALUATION_HYGIENE
 `docs/BENCHMARK_LANDSCAPE.md` (the battery, roles, comparability rules; §4.6 has
 OmniMemEval), `docs/RERANKING_PLAN.md` §3 and `docs/PERFORMANCE_PLAN.md` (the
 *historical* rejected-lever records; CLOSED.md is the complete current list),
-`docs/EXCEED_PLAN.md`, `docs/CONSISTENCY.md` (append-only; **§36–§45 are this
+`docs/EXCEED_PLAN.md`, `docs/MCP_CACHE_HINTS_PLAN.md` (the executed SEP-2549
+cache-hints plan), `docs/CONSISTENCY.md` (append-only; **§36–§45 are this
 cycle's**, §34–§35 the ones before).
 
 ## The five rules that bite
