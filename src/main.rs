@@ -50,12 +50,57 @@ use memory_wire::store::{default_db_path, BankStats, SqliteStore, Store};
 /// One copy for the whole crate: `hooks`, `mcp`, `seed`, and the tests here all
 /// drive the real argv rather than a harness, so the path to it is shared
 /// instead of re-derived per module.
+///
+/// Where the binary sits is cargo's business, and cargo has moved it once
+/// already: rustc 1.98 laid a bin target's unit-test binary at
+/// `<target>/<profile>/deps/<name>-<hash>` -- two levels under the profile
+/// directory -- while rustc 1.100 lays it at
+/// `<target>/<profile>/build/<pkg>/<hash>/out/<name>-<hash>`, one deeper in a
+/// different branch of the tree. A fixed pop count therefore names the right
+/// directory on one toolchain and the wrong one on the next, which is how the
+/// suite came to ask for a `memory-wire` that was never in that folder. The
+/// directory is found by walking up to the marker cargo leaves in it instead,
+/// and the walk has a last resort that keeps the answer a real path.
 #[cfg(test)]
 pub(crate) fn bin() -> PathBuf {
-    let mut p = std::env::current_exe().expect("test exe");
-    p.pop();
-    p.pop();
-    p.join("memory-wire")
+    let exe = std::env::current_exe().expect("test exe");
+    match profile_dir(&exe) {
+        Some(dir) => dir.join("memory-wire"),
+        None => {
+            // No ancestor of the test binary carries a cargo marker, so it was
+            // moved out of its target tree. Where cargo built this binary is
+            // still the answer; the root the walk gave up at is not, and
+            // joining a sibling onto it would hand every caller the same
+            // NotFound behind a path that names no directory.
+            let profile = if cfg!(debug_assertions) {
+                "debug"
+            } else {
+                "release"
+            };
+            PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+                .join("target")
+                .join(profile)
+                .join("memory-wire")
+        }
+    }
+}
+
+/// The cargo profile directory that contains the test binary.
+///
+/// Identified by the markers cargo itself leaves in it -- `.fingerprint/`
+/// and `.cargo-lock` -- rather than by counting path components, so it holds
+/// for both layout shapes above and needs no edit when cargo moves again.
+/// `None` when no ancestor carries one, which keeps the walk from leaving its
+/// caller standing on the filesystem root.
+#[cfg(test)]
+fn profile_dir(exe: &std::path::Path) -> Option<PathBuf> {
+    let mut dir = exe.parent()?.to_path_buf();
+    loop {
+        if dir.join(".fingerprint").is_dir() || dir.join(".cargo-lock").is_file() {
+            return Some(dir);
+        }
+        dir = dir.parent()?.to_path_buf();
+    }
 }
 
 // The route map, and the reason `--help` carries it.
@@ -2520,6 +2565,41 @@ A third line exists so the remainder is definitely hidden."#;
             body_of(&base, "GET", "/banks/ghost/config", "").0,
             404,
             "the bank is still absent after the refused PUT"
+        );
+    }
+
+    // The binary must be the one cargo left for this profile, not merely a file
+    // that happens to exist: a fallback resolves on this host, so existence
+    // alone would stay green with the walk dead and the wrong artifact chosen.
+    #[test]
+    fn bin_should_resolve_to_an_existing_executable() {
+        let exe = std::env::current_exe().expect("test exe");
+        let profile = profile_dir(&exe).expect("no cargo marker above the test binary");
+        let p = crate::bin();
+        // Beside the profile directory, never off the filesystem root.
+        assert_eq!(
+            p.parent(),
+            Some(profile.as_path()),
+            "bin() -> {} is not beside the profile directory",
+            p.display()
+        );
+        // And it must run, so a path that exists only by coincidence of the
+        // fallback cannot stand in for the binary under test.
+        let out = std::process::Command::new(&p)
+            .arg("--version")
+            .output()
+            .unwrap_or_else(|e| panic!("bin() -> {} did not run: {e}", p.display()));
+        assert!(
+            out.status.success(),
+            "bin() -> {} exited {:?}",
+            p.display(),
+            out.status.code()
+        );
+        assert!(
+            String::from_utf8_lossy(&out.stdout)
+                .starts_with(&format!("memory-wire {}", env!("CARGO_PKG_VERSION"))),
+            "bin() -> {} is not this build",
+            p.display()
         );
     }
 
