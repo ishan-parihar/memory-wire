@@ -15,6 +15,7 @@
 | [`INTEGRATION_AUDIT.md`](INTEGRATION_AUDIT.md) | LIVE | Integration audit — our footprint in five agent harnesses | — |
 | [`INTEGRATION_GAPS.md`](INTEGRATION_GAPS.md) | LIVE | Integration gap analysis — v0.4.0 | — |
 | [`INTEGRATION_PLAN.md`](INTEGRATION_PLAN.md) | LIVE | Integration plan — from "wired" to "correct" | — |
+| [`MCP_CACHE_HINTS_PLAN.md`](MCP_CACHE_HINTS_PLAN.md) | PLAN-ACTIVE | Plan: emit the SEP-2549 cache hints a 2026-07-28 client requires on every list result | — |
 | [`NEXT_ITERATION.md`](NEXT_ITERATION.md) | LIVE | Next iteration — 2026-09-28 | — |
 | [`OPEN_HOOK_RECALL_RELEVANCE.md`](OPEN_HOOK_RECALL_RELEVANCE.md) | LIVE | Open: hook recall injects the best of an irrelevant set | — |
 | [`PERFORMANCE_AUDIT.md`](PERFORMANCE_AUDIT.md) | LIVE | Performance audit | — |
