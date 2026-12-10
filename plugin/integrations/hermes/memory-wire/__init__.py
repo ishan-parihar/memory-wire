@@ -221,6 +221,21 @@ def _request(
         return None
     data = json.dumps(body).encode("utf-8") if body is not None else None
     headers = {"Content-Type": "application/json"} if data else {}
+    # JWT gate support (shared-bank-over-tunnel topology): when the server
+    # was started with MEMORY_WIRE_GATE_SECRET, every non-/health route
+    # needs a bearer. The plugin reads MEMORY_WIRE_TOKEN (or a token file
+    # at MEMORY_WIRE_TOKEN_FILE) and attaches it; absent = loopback mode,
+    # byte-identical to the historical unauthenticated behaviour.
+    _tok = os.environ.get("MEMORY_WIRE_TOKEN", "").strip()
+    if not _tok:
+        _tf = os.environ.get("MEMORY_WIRE_TOKEN_FILE", "").strip()
+        if _tf:
+            try:
+                _tok = Path(_tf).read_text(encoding="utf-8").strip()
+            except OSError:
+                _tok = ""
+    if _tok:
+        headers["Authorization"] = "Bearer " + _tok
     req = urllib.request.Request(
         f"{base}{path}", data=data, headers=headers, method=method
     )
