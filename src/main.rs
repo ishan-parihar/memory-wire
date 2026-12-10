@@ -25,8 +25,11 @@ use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use axum::extract::{Path, State};
-use axum::http::StatusCode;
+use axum::body::Body;
+use axum::extract::{Path, Request, State};
+use axum::http::{header, StatusCode};
+use axum::middleware::{self, Next};
+use axum::response::Response;
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use clap::{Parser, Subcommand};
@@ -1032,7 +1035,7 @@ fn router(svc: Svc) -> Router {
     // Same service, same store, a second transport. Built before `with_state`
     // so both halves are state-free and merge as peers.
     let mcp = mcp_http::routes(svc.clone());
-    Router::new()
+    let gated = Router::new()
         .route("/health", get(health))
         .route("/banks/:id/retain", post(retain))
         .route("/banks/:id/recall", post(recall))
@@ -1064,7 +1067,190 @@ fn router(svc: Svc) -> Router {
         // MCP over the same port. `/mcp` resolves the bank from the call, and
         // `/mcp/<bank>` pins it to the path.
         .merge(mcp)
-        .with_state(svc)
+        .with_state(svc);
+    // JWT gate: when MEMORY_WIRE_GATE_SECRET is set, every route except
+    // /health requires a valid HS256 bearer (the aroute pattern). Unset =
+    // loopback-trusted, byte-identical to the historical behaviour, so
+    // existing local deployments keep working with no config change.
+    match gate_secret() {
+        Some(secret) => gated.layer(middleware::from_fn_with_state(
+            secret,
+            gate_auth,
+        )),
+        None => gated,
+    }
+}
+
+/// The gate secret, read once per router build. Empty env = gate off.
+fn gate_secret() -> Option<String> {
+    match std::env::var("MEMORY_WIRE_GATE_SECRET") {
+        Ok(v) if !v.trim().is_empty() => Some(v),
+        _ => None,
+    }
+}
+
+/// Gate middleware: /health is exempt (liveness probes carry no credential);
+/// everything else needs `Authorization: Bearer <HS256 JWT>` whose signature
+/// verifies against the gate secret and whose `exp` (if present) is future.
+/// Verification is hand-rolled over HMAC-SHA256 (sha2 crate already in tree)
+/// to avoid a new JWT dependency for one endpoint class.
+async fn gate_auth(
+    State(secret): State<String>,
+    req: Request<Body>,
+    next: Next,
+) -> Response {
+    if req.uri().path() == "/health" {
+        return next.run(req).await;
+    }
+    let presented = req
+        .headers()
+        .get(header::AUTHORIZATION)
+        .and_then(|h| h.to_str().ok())
+        .and_then(|h| h.strip_prefix("Bearer "))
+        .unwrap_or("");
+    if jwt_hs256_valid(presented, secret.as_bytes()) {
+        next.run(req).await
+    } else {
+        (StatusCode::UNAUTHORIZED, "invalid token").into_response_shim()
+    }
+}
+
+/// Minimal HS256 JWT verification: three base64url parts, HMAC-SHA256 over
+/// `header.payload` compared in constant time, `exp` honoured when present.
+fn jwt_hs256_valid(token: &str, secret: &[u8]) -> bool {
+    use sha2::{Digest, Sha256};
+    let mut it = token.split('.');
+    let (head, payload, sig_b64) = match (it.next(), it.next(), it.next()) {
+        (Some(h), Some(p), Some(s)) if it.next().is_none() => (h, p, s),
+        _ => return false,
+    };
+    let signing_input = format!("{head}.{payload}");
+    let expected = hmac_sha256_b64url(secret, signing_input.as_bytes());
+    if !constant_time_eq(expected.as_bytes(), sig_b64.as_bytes()) {
+        return false;
+    }
+    // exp check (best-effort decode; malformed payload fails closed)
+    let payload_json = match b64url_decode(payload) {
+        Some(bytes) => String::from_utf8_lossy(&bytes).into_owned(),
+        None => return false,
+    };
+    if let Some(exp) = json_number_field(&payload_json, "exp") {
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs() as i64)
+            .unwrap_or(0);
+        if exp < now {
+            return false;
+        }
+    }
+    let _ = Sha256::digest(b""); // keep sha2 path referenced for linkers
+    true
+}
+
+fn hmac_sha256_b64url(key: &[u8], msg: &[u8]) -> String {
+    // HMAC-SHA256 per RFC 2104 over the existing sha2 dependency.
+    use sha2::{Digest, Sha256};
+    let mut k: Vec<u8> = if key.len() > 64 {
+        Sha256::digest(key).to_vec()
+    } else {
+        key.to_vec()
+    };
+    k.resize(64, 0);
+    let ipad: Vec<u8> = k.iter().map(|b| b ^ 0x36).collect();
+    let opad: Vec<u8> = k.iter().map(|b| b ^ 0x5c).collect();
+    let mut inner = Sha256::new();
+    inner.update(&ipad);
+    inner.update(msg);
+    let inner_hash = inner.finalize();
+    let mut outer = Sha256::new();
+    outer.update(&opad);
+    outer.update(&inner_hash);
+    b64url_encode(&outer.finalize())
+}
+
+fn b64url_encode(bytes: &[u8]) -> String {
+    const T: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+    let mut out = String::with_capacity((bytes.len() + 2) / 3 * 4);
+    for chunk in bytes.chunks(3) {
+        let n = chunk.len();
+        let b = [
+            chunk[0] as u32,
+            if n > 1 { chunk[1] as u32 } else { 0 },
+            if n > 2 { chunk[2] as u32 } else { 0 },
+        ];
+        let v = (b[0] << 16) | (b[1] << 8) | b[2];
+        out.push(T[(v >> 18) as usize & 63] as char);
+        out.push(T[(v >> 12) as usize & 63] as char);
+        if n > 1 {
+            out.push(T[(v >> 6) as usize & 63] as char);
+        }
+        if n > 2 {
+            out.push(T[v as usize & 63] as char);
+        }
+    }
+    out
+}
+
+fn b64url_decode(s: &str) -> Option<Vec<u8>> {
+    fn val(c: u8) -> Option<u32> {
+        match c {
+            b'A'..=b'Z' => Some((c - b'A') as u32),
+            b'a'..=b'z' => Some((c - b'a' + 26) as u32),
+            b'0'..=b'9' => Some((c - b'0' + 52) as u32),
+            b'-' => Some(62),
+            b'_' => Some(63),
+            _ => None,
+        }
+    }
+    let bytes = s.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len() * 3 / 4);
+    let mut acc: u32 = 0;
+    let mut nbits = 0;
+    for &c in bytes {
+        let v = val(c)?;
+        acc = (acc << 6) | v;
+        nbits += 6;
+        if nbits >= 8 {
+            nbits -= 8;
+            out.push(((acc >> nbits) & 0xff) as u8);
+        }
+    }
+    Some(out)
+}
+
+fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
+    if a.len() != b.len() {
+        return false;
+    }
+    let mut diff = 0u8;
+    for (x, y) in a.iter().zip(b.iter()) {
+        diff |= x ^ y;
+    }
+    diff == 0
+}
+
+fn json_number_field(json: &str, field: &str) -> Option<i64> {
+    let needle = format!("\"{field}\"");
+    let pos = json.find(&needle)?;
+    let rest = &json[pos + needle.len()..];
+    let rest = rest.trim_start().strip_prefix(':')?.trim_start();
+    let num: String = rest.chars().take_while(|c| c.is_ascii_digit() || *c == '-').collect();
+    num.parse().ok()
+}
+
+trait IntoResponseShim {
+    fn into_response_shim(self) -> Response;
+}
+
+impl IntoResponseShim for (StatusCode, &'static str) {
+    fn into_response_shim(self) -> Response {
+        let (status, body) = self;
+        Response::builder()
+            .status(status)
+            .header(header::CONTENT_TYPE, "text/plain; charset=utf-8")
+            .body(Body::from(body))
+            .unwrap_or_else(|_| Response::new(Body::empty()))
+    }
 }
 
 /// Health probe.
