@@ -85,10 +85,30 @@ pub fn routes(svc: Arc<MemoryService<SqliteStore>>) -> Router<Arc<MemoryService<
 /// as mandatory rather than optional has nothing to send. The 2025-06-18 spec
 /// makes it a MAY, and `tests/` pins that a client which handshakes anyway still
 /// gets its tool set answered.
+///
+/// # Host allow-list
+///
+/// rmcp's default (`localhost`/`127.0.0.1`/`::1`) is a DNS-rebinding guard and
+/// stays the default when no gate is configured — an ungated, non-loopback bind
+/// keeps answering/403 exactly as before. When the JWT gate IS configured
+/// (`MEMORY_WIRE_GATE_SECRET`), the guard's job is already done by the gate
+/// middleware in front of this mount (a rebound local page cannot mint a
+/// signed HS256 token), so the configured tunnel hostnames are added via
+/// `MEMORY_WIRE_ALLOWED_HOSTS` (comma-separated, same shape rmcp takes).
+/// Without the gate, that env var is ignored on purpose.
 fn transport(
     svc: Arc<MemoryService<SqliteStore>>,
     bank: String,
 ) -> StreamableHttpService<Server, NeverSessionManager> {
+    let mut config = StreamableHttpServerConfig::default().with_legacy_session_mode(false);
+    if crate::gate_enabled() {
+        let extra = gate_allowed_hosts();
+        if !extra.is_empty() {
+            let mut hosts = vec!["localhost".to_string(), "127.0.0.1".to_string(), "::1".to_string()];
+            hosts.extend(extra);
+            config = config.with_allowed_hosts(hosts);
+        }
+    }
     StreamableHttpService::new(
         // Sync by rmcp's design: the service builds the transport around whatever
         // the factory returns. The factory cannot fail for a reason the caller
@@ -96,8 +116,21 @@ fn transport(
         // left to the type rather than invented here.
         move || Ok(Server::over(svc.clone(), bank.clone())),
         Arc::new(NeverSessionManager::default()),
-        StreamableHttpServerConfig::default().with_legacy_session_mode(false),
+        config,
     )
+}
+
+/// Extra `Host` values the MCP mount accepts while the JWT gate is on
+/// (`MEMORY_WIRE_ALLOWED_HOSTS`, comma-separated). Empty when unset.
+fn gate_allowed_hosts() -> Vec<String> {
+    match std::env::var("MEMORY_WIRE_ALLOWED_HOSTS") {
+        Ok(v) => v
+            .split(',')
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+            .collect(),
+        Err(_) => Vec::new(),
+    }
 }
 
 /// The bank this call's URL pins, or `None` on stdio and on the bare `/mcp`.
@@ -189,15 +222,36 @@ mod tests {
         frame: Value,
         session: Option<&str>,
     ) -> (String, Value) {
+        post_as(addr, path, id, frame, session, "2025-06-18").await
+    }
+
+    /// [`post`] with an explicit `MCP-Protocol-Version` — the header must match
+    /// the version a request's `_meta` declares, so a 2026-07-28 request needs
+    /// this form.
+    async fn post_as(
+        addr: &str,
+        path: &str,
+        id: u64,
+        frame: Value,
+        session: Option<&str>,
+        version: &str,
+    ) -> (String, Value) {
         let mut stream = TcpStream::connect(addr).await.expect("connect");
         let mut request = format!(
             "POST {path} HTTP/1.1\r\nHost: {addr}\r\nContent-Type: application/json\r\n\
              Accept: application/json, text/event-stream\r\n\
-             MCP-Protocol-Version: 2025-06-18\r\nContent-Length: {}\r\nConnection: close\r\n",
+             MCP-Protocol-Version: {version}\r\nContent-Length: {}\r\nConnection: close\r\n",
             frame.to_string().len()
         );
         if let Some(s) = session {
             request.push_str(&format!("Mcp-Session-Id: {s}\r\n"));
+        }
+        // The 2026-07-28 HTTP binding requires `Mcp-Method` (and `Mcp-Name` for
+        // named methods) alongside the body; older versions ignore them.
+        if version >= "2026-07-28" {
+            if let Some(method) = frame.get("method").and_then(Value::as_str) {
+                request.push_str(&format!("Mcp-Method: {method}\r\n"));
+            }
         }
         request.push_str("\r\n");
         request.push_str(&frame.to_string());
@@ -282,13 +336,25 @@ mod tests {
 
         // tools/list -> the same definitions `memory-wire mcp` serves, byte for
         // byte. This is the parity assertion: a second implementation of the
-        // tools would diverge here.
-        let (head, reply) = post(
+        // tools would diverge here. The `_meta` declares the 2026-07-28 draft
+        // version the way SEP-2575 requires: rmcp keeps the SEP-2549 cache
+        // hints only for peers it reads as that version, and a bare request on
+        // this stateless mount has no negotiated session to fall back on.
+        let (head, reply) = post_as(
             &addr,
             "/mcp/demo",
             2,
-            json!({ "jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {} }),
+            json!({
+                "jsonrpc": "2.0", "id": 2, "method": "tools/list",
+                "params": {
+                    "_meta": {
+                        "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+                        "io.modelcontextprotocol/clientCapabilities": {}
+                    }
+                }
+            }),
             None,
+            "2026-07-28",
         )
         .await;
         assert!(head.starts_with("HTTP/1.1 200"), "{head}");

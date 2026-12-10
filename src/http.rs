@@ -32,12 +32,23 @@ impl Response {
 
 /// `GET url`, reading up to `timeout` for connect and transfer.
 pub fn get(url: &str, timeout: Duration) -> std::io::Result<Response> {
-    request("GET", url, None, timeout)
+    request("GET", url, None, &[], timeout)
+}
+
+/// `GET url` with extra request headers (name/value pairs). The gate tests
+/// drive the JWT layer this way; the hook/doctor callers that talk to a
+/// gated server reuse it too.
+pub fn get_with_headers(
+    url: &str,
+    headers: &[(&str, &str)],
+    timeout: Duration,
+) -> std::io::Result<Response> {
+    request("GET", url, None, headers, timeout)
 }
 
 /// `POST url` with a JSON body.
 pub fn post_json(url: &str, body: &str, timeout: Duration) -> std::io::Result<Response> {
-    request("POST", url, Some(body), timeout)
+    request("POST", url, Some(body), &[], timeout)
 }
 
 struct Target {
@@ -99,6 +110,7 @@ fn request(
     method: &str,
     url: &str,
     body: Option<&str>,
+    headers: &[(&str, &str)],
     timeout: Duration,
 ) -> std::io::Result<Response> {
     let deadline = Instant::now() + timeout;
@@ -122,6 +134,9 @@ fn request(
     if let Some(b) = body {
         req.push_str("Content-Type: application/json\r\n");
         req.push_str(&format!("Content-Length: {}\r\n", b.len()));
+    }
+    for (name, value) in headers {
+        req.push_str(&format!("{name}: {value}\r\n"));
     }
     req.push_str("\r\n");
     sock.write_all(req.as_bytes())?;

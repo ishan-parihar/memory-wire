@@ -1089,6 +1089,14 @@ fn gate_secret() -> Option<String> {
     }
 }
 
+/// Whether the JWT gate is configured. The MCP transport reads this to decide
+/// whether tunneled hostnames may be added to rmcp's Host allow-list
+/// (`mcp_http::gate_allowed_hosts`); ungated servers keep rmcp's loopback-only
+/// default untouched.
+pub(crate) fn gate_enabled() -> bool {
+    gate_secret().is_some()
+}
+
 /// Gate middleware: /health is exempt (liveness probes carry no credential);
 /// everything else needs `Authorization: Bearer <HS256 JWT>` whose signature
 /// verifies against the gate secret and whose `exp` (if present) is future.
@@ -1125,11 +1133,23 @@ fn jwt_hs256_valid(token: &str, secret: &[u8]) -> bool {
         _ => return false,
     };
     let signing_input = format!("{head}.{payload}");
+    // alg pin (fail closed): only HS256 is accepted. A token whose header
+    // claims `none`/HS384/another alg is refused before the signature is
+    // even compared, so a future signer confusion cannot downgrade us.
+    let header_json = match b64url_decode(head) {
+        Some(bytes) => String::from_utf8_lossy(&bytes).into_owned(),
+        None => return false,
+    };
+    if !json_string_field(&header_json, "alg").is_some_and(|a| a == "HS256") {
+        return false;
+    }
     let expected = hmac_sha256_b64url(secret, signing_input.as_bytes());
     if !constant_time_eq(expected.as_bytes(), sig_b64.as_bytes()) {
         return false;
     }
-    // exp check (best-effort decode; malformed payload fails closed)
+    // exp check (best-effort decode; malformed payload fails closed). A token
+    // with NO `exp` is accepted for back-compat with the minted per-machine
+    // tokens deployed in 2026-12; newly minted tokens always carry one.
     let payload_json = match b64url_decode(payload) {
         Some(bytes) => String::from_utf8_lossy(&bytes).into_owned(),
         None => return false,
@@ -1236,6 +1256,18 @@ fn json_number_field(json: &str, field: &str) -> Option<i64> {
     let rest = rest.trim_start().strip_prefix(':')?.trim_start();
     let num: String = rest.chars().take_while(|c| c.is_ascii_digit() || *c == '-').collect();
     num.parse().ok()
+}
+
+/// The string value of a JSON `"field": "value"` pair, enough for the `alg`
+/// pin. Malformed/absent yields `None`, which the caller treats as refusal.
+fn json_string_field(json: &str, field: &str) -> Option<String> {
+    let needle = format!("\"{field}\"");
+    let pos = json.find(&needle)?;
+    let rest = &json[pos + needle.len()..];
+    let rest = rest.trim_start().strip_prefix(':')?.trim_start();
+    let rest = rest.strip_prefix('"')?;
+    let end = rest.find('"')?;
+    Some(rest[..end].to_string())
 }
 
 trait IntoResponseShim {
@@ -1478,6 +1510,125 @@ mod tests {
         let r = http::get(&format!("{base}{path}"), Duration::from_secs(10)).expect("request");
         assert!(r.ok(), "GET {path} -> {} {}", r.status, r.body);
         r
+    }
+
+    /// Mint an HS256 JWT the way the deployment scripts do: header
+    /// `{"alg":"HS256","typ":"JWT"}`, payload with `sub`/`exp`, HMAC-SHA256
+    /// from the crate's own helpers (the same code `jwt_hs256_valid` checks).
+    fn mint_hs256(secret: &str, sub: &str, exp: Option<i64>) -> String {
+        let header = b64url_encode(br#"{"alg":"HS256","typ":"JWT"}"#);
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs() as i64)
+            .unwrap_or(0);
+        let payload = match exp {
+            Some(e) => format!(
+                "{{\"sub\":\"{sub}\",\"iat\":{now},\"exp\":{e}}}"
+            ),
+            None => format!("{{\"sub\":\"{sub}\",\"iat\":{now}}}"),
+        };
+        let payload_b64 = b64url_encode(payload.as_bytes());
+        let signing = format!("{header}.{payload_b64}");
+        let sig = hmac_sha256_b64url(secret.as_bytes(), signing.as_bytes());
+        format!("{signing}.{sig}")
+    }
+
+    /// Raw GET that does not assert 2xx (the gate's 401s are the point).
+    fn get_raw(base: &str, path: &str, headers: &[(&str, &str)]) -> http::Response {
+        let url = format!("{base}{path}");
+        http::get_with_headers(&url, headers, Duration::from_secs(10)).expect("request")
+    }
+
+    // The JWT gate: with MEMORY_WIRE_GATE_SECRET set, every route except
+    // /health requires a valid HS256 bearer. Env is process-global and the
+    // crate's other parallel tests share this binary, so the gate tests run
+    // serialized behind one lock and always clear the var afterwards.
+    // `cargo test` is invoked with `--test-threads=1` for this module in CI;
+    // the lock keeps the in-binary tests honest regardless.
+    static GATE_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+    #[test]
+    fn gate_refuses_missing_wrong_and_expired_tokens() {
+        let _guard = GATE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        std::env::set_var("MEMORY_WIRE_GATE_SECRET", "gate-test-secret");
+        let _ = std::panic::catch_unwind(|| {
+            let (base, _db) = serve_scratch("gate");
+            let now = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_secs() as i64)
+                .unwrap_or(0);
+            let good = mint_hs256("gate-test-secret", "hermes-desktop", Some(now + 3600));
+            let no_exp = mint_hs256("gate-test-secret", "legacy", None);
+            let expired = mint_hs256("gate-test-secret", "old", Some(now - 60));
+            let wrong_sig = mint_hs256("wrong-secret", "eve", Some(now + 3600));
+
+            // /health stays open (liveness probes carry no credential).
+            let h = get_raw(&base, "/health", &[]);
+            assert_eq!(h.status, 200);
+            // No token -> 401.
+            let r = get_raw(&base, "/banks/memory-wire/stats", &[]);
+            assert_eq!(r.status, 401, "{}", r.body);
+            // Valid token (with and without exp) -> 200.
+            let auth = format!("Bearer {good}");
+            let r = get_raw(
+                &base,
+                "/banks/memory-wire/stats",
+                &[("Authorization", &auth)],
+            );
+            assert_eq!(r.status, 200, "{}", r.body);
+            let auth = format!("Bearer {no_exp}");
+            let r = get_raw(
+                &base,
+                "/banks/memory-wire/stats",
+                &[("Authorization", &auth)],
+            );
+            assert_eq!(r.status, 200, "no-exp tokens must keep working: {}", r.body);
+            // Expired -> 401. Wrong signature -> 401.
+            let auth = format!("Bearer {expired}");
+            let r = get_raw(
+                &base,
+                "/banks/memory-wire/stats",
+                &[("Authorization", &auth)],
+            );
+            assert_eq!(r.status, 401, "{}", r.body);
+            let auth = format!("Bearer {wrong_sig}");
+            let r = get_raw(
+                &base,
+                "/banks/memory-wire/stats",
+                &[("Authorization", &auth)],
+            );
+            assert_eq!(r.status, 401, "{}", r.body);
+        });
+        std::env::remove_var("MEMORY_WIRE_GATE_SECRET");
+    }
+
+    #[test]
+    fn gate_pins_alg_to_hs256() {
+        let _guard = GATE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        std::env::set_var("MEMORY_WIRE_GATE_SECRET", "gate-test-secret");
+        let _ = std::panic::catch_unwind(|| {
+            let (base, _db) = serve_scratch("gatealg");
+            let now = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_secs() as i64)
+                .unwrap_or(0);
+            // alg=none header, otherwise correctly signed: must be refused.
+            let header = b64url_encode(br#"{"alg":"none","typ":"JWT"}"#);
+            let payload_b64 = b64url_encode(
+                format!("{{\"sub\":\"eve\",\"exp\":{}}}", now + 3600).as_bytes(),
+            );
+            let signing = format!("{header}.{payload_b64}");
+            let sig = hmac_sha256_b64url(b"gate-test-secret", signing.as_bytes());
+            let token = format!("{signing}.{sig}");
+            let auth = format!("Bearer {token}");
+            let r = get_raw(
+                &base,
+                "/banks/memory-wire/stats",
+                &[("Authorization", &auth)],
+            );
+            assert_eq!(r.status, 401, "alg=none must be refused: {}", r.body);
+        });
+        std::env::remove_var("MEMORY_WIRE_GATE_SECRET");
     }
 
     // Wave-2 leftover A: the config routes are reachable from the binary.
