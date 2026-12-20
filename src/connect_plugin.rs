@@ -838,7 +838,7 @@ telemetry:
     }
 
     #[test]
-    fn the_manifest_claims_exactly_the_five_events_that_are_implemented() {
+    fn the_manifest_claims_no_hooks_and_the_provider_implements_the_five_events() {
         let yaml = std::fs::read_to_string(
             Path::new(env!("CARGO_MANIFEST_DIR"))
                 .join("plugin/integrations/hermes/memory-wire/plugin.yaml"),
@@ -849,36 +849,28 @@ telemetry:
                 .join("plugin/integrations/hermes/memory-wire/__init__.py"),
         )
         .expect("__init__.py");
-        let hooks: Vec<&str> = yaml
-            .lines()
-            .skip_while(|l| *l != "hooks:")
-            .skip(1)
-            .take_while(|l| l.starts_with("  - "))
-            .map(|l| l.trim_start_matches("  - ").trim())
-            .collect();
-        assert_eq!(
-            hooks,
-            vec![
-                "prefetch",
-                "sync_turn",
-                "on_session_end",
-                "on_pre_compress",
-                "system_prompt_block"
-            ],
-            "the manifest claims exactly the implemented events"
+        // The five events are MemoryProvider methods, not VALID_HOOKS entries:
+        // the loader activates them by duck-typing, and `hermes plugins doctor`
+        // errors on a manifest that claims them under `hooks:`. The manifest
+        // must therefore claim nothing.
+        assert!(
+            !yaml.lines().any(|l| l.trim_end() == "hooks:"),
+            "provider methods must not be declared as hooks"
         );
-        for event in &hooks {
+        for event in [
+            "prefetch",
+            "sync_turn",
+            "on_session_end",
+            "on_pre_compress",
+            "system_prompt_block",
+        ] {
             assert!(
                 init.contains(&format!("def {event}(")),
-                "{event} is claimed but not implemented"
+                "{event} is not implemented"
             );
         }
-        // The sixth: absent from the claimed list, and saying so out loud in the
-        // code rather than inheriting a silent no-op.
-        assert!(
-            !hooks.contains(&"on_memory_write"),
-            "not implemented, so not claimed"
-        );
+        // The sixth: not implemented, and saying so out loud in the code
+        // rather than inheriting a silent no-op.
         assert!(
             init.contains("def on_memory_write("),
             "still explicit about it"

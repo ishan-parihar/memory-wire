@@ -1032,6 +1032,16 @@ fn open_store(path: &std::path::Path) -> anyhow::Result<SqliteStore> {
 /// The whole HTTP surface: health, the three operations, bank config, the
 /// memory lifecycle, and MCP on `/mcp` and `/mcp/<bank>`.
 fn router(svc: Svc) -> Router {
+    router_with_gate(svc, gate_secret())
+}
+
+/// `router` with the gate decision passed in rather than read from the
+/// process environment. Tests need this: `MEMORY_WIRE_GATE_SECRET` is
+/// process-global, so a gate test that sets it gates every other test's
+/// router built in the same window — the 401s that failed two dozen tests
+/// on 2026-12-10. Passing the secret explicitly keeps the gate testable
+/// without touching env at all.
+fn router_with_gate(svc: Svc, gate: Option<String>) -> Router {
     // Same service, same store, a second transport. Built before `with_state`
     // so both halves are state-free and merge as peers.
     let mcp = mcp_http::routes(svc.clone());
@@ -1072,7 +1082,7 @@ fn router(svc: Svc) -> Router {
     // /health requires a valid HS256 bearer (the aroute pattern). Unset =
     // loopback-trusted, byte-identical to the historical behaviour, so
     // existing local deployments keep working with no config change.
-    match gate_secret() {
+    match gate {
         Some(secret) => gated.layer(middleware::from_fn_with_state(
             secret,
             gate_auth,
@@ -1470,6 +1480,15 @@ mod tests {
     /// harness: that keeps the assertions on the actual wire contract (status
     /// code + JSON body) and needs no dev-dependency.
     fn serve_scratch(name: &str) -> (String, PathBuf) {
+        serve_scratch_gated(name, gate_secret())
+    }
+
+    /// `serve_scratch` with the gate decided explicitly. The gate tests use
+    /// this so they never touch `MEMORY_WIRE_GATE_SECRET`: the var is
+    /// process-global and a parallel test's router built inside the window
+    /// would inherit the secret and answer 401 — the failure mode that took
+    /// out two dozen tests on 2026-12-10.
+    fn serve_scratch_gated(name: &str, gate: Option<String>) -> (String, PathBuf) {
         // The name is per-test: these run in parallel threads of one process,
         // and a shared directory would have one test's `remove_dir_all` pull the
         // store out from under another's open handle.
@@ -1477,7 +1496,7 @@ mod tests {
         std::fs::remove_dir_all(&dir).ok();
         let db = dir.join("memory.db");
         let store = open_store(&db).expect("store");
-        let app = router(Arc::new(MemoryService::new(store)));
+        let app = router_with_gate(Arc::new(MemoryService::new(store)), gate);
         let (tx, rx) = std::sync::mpsc::channel();
         // A current-thread runtime on its own thread, serving for the life of
         // the test process: the test body runs on the main thread, so the two
@@ -1539,20 +1558,17 @@ mod tests {
         http::get_with_headers(&url, headers, Duration::from_secs(10)).expect("request")
     }
 
-    // The JWT gate: with MEMORY_WIRE_GATE_SECRET set, every route except
-    // /health requires a valid HS256 bearer. Env is process-global and the
-    // crate's other parallel tests share this binary, so the gate tests run
-    // serialized behind one lock and always clear the var afterwards.
-    // `cargo test` is invoked with `--test-threads=1` for this module in CI;
-    // the lock keeps the in-binary tests honest regardless.
-    static GATE_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    // The JWT gate: with a gate secret configured, every route except
+    // /health requires a valid HS256 bearer. The secret is passed to the
+    // router explicitly via `serve_scratch_gated`, never through the
+    // process environment — `MEMORY_WIRE_GATE_SECRET` is process-global and
+    // a parallel test's router would inherit it.
 
     #[test]
     fn gate_refuses_missing_wrong_and_expired_tokens() {
-        let _guard = GATE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-        std::env::set_var("MEMORY_WIRE_GATE_SECRET", "gate-test-secret");
         let _ = std::panic::catch_unwind(|| {
-            let (base, _db) = serve_scratch("gate");
+            let (base, _db) =
+                serve_scratch_gated("gate", Some("gate-test-secret".to_string()));
             let now = std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
                 .map(|d| d.as_secs() as i64)
@@ -1599,15 +1615,13 @@ mod tests {
             );
             assert_eq!(r.status, 401, "{}", r.body);
         });
-        std::env::remove_var("MEMORY_WIRE_GATE_SECRET");
     }
 
     #[test]
     fn gate_pins_alg_to_hs256() {
-        let _guard = GATE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-        std::env::set_var("MEMORY_WIRE_GATE_SECRET", "gate-test-secret");
         let _ = std::panic::catch_unwind(|| {
-            let (base, _db) = serve_scratch("gatealg");
+            let (base, _db) =
+                serve_scratch_gated("gatealg", Some("gate-test-secret".to_string()));
             let now = std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
                 .map(|d| d.as_secs() as i64)
@@ -1628,7 +1642,6 @@ mod tests {
             );
             assert_eq!(r.status, 401, "alg=none must be refused: {}", r.body);
         });
-        std::env::remove_var("MEMORY_WIRE_GATE_SECRET");
     }
 
     // Wave-2 leftover A: the config routes are reachable from the binary.
