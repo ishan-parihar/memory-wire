@@ -35,9 +35,9 @@ pub fn get(url: &str, timeout: Duration) -> std::io::Result<Response> {
     request("GET", url, None, &[], timeout)
 }
 
-/// `GET url` with extra request headers (name/value pairs). The gate tests
-/// drive the JWT layer this way; the hook/doctor callers that talk to a
-/// gated server reuse it too.
+/// `GET url` with extra request headers (name/value pairs). Only the gate
+/// tests drive the JWT layer this way today.
+#[cfg(test)]
 pub fn get_with_headers(
     url: &str,
     headers: &[(&str, &str)],
