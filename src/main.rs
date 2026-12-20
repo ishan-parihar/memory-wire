@@ -1083,10 +1083,7 @@ fn router_with_gate(svc: Svc, gate: Option<String>) -> Router {
     // loopback-trusted, byte-identical to the historical behaviour, so
     // existing local deployments keep working with no config change.
     match gate {
-        Some(secret) => gated.layer(middleware::from_fn_with_state(
-            secret,
-            gate_auth,
-        )),
+        Some(secret) => gated.layer(middleware::from_fn_with_state(secret, gate_auth)),
         None => gated,
     }
 }
@@ -1194,13 +1191,13 @@ fn hmac_sha256_b64url(key: &[u8], msg: &[u8]) -> String {
     let inner_hash = inner.finalize();
     let mut outer = Sha256::new();
     outer.update(&opad);
-    outer.update(&inner_hash);
+    outer.update(inner_hash);
     b64url_encode(&outer.finalize())
 }
 
 fn b64url_encode(bytes: &[u8]) -> String {
     const T: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
-    let mut out = String::with_capacity((bytes.len() + 2) / 3 * 4);
+    let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
     for chunk in bytes.chunks(3) {
         let n = chunk.len();
         let b = [
@@ -1541,9 +1538,7 @@ mod tests {
             .map(|d| d.as_secs() as i64)
             .unwrap_or(0);
         let payload = match exp {
-            Some(e) => format!(
-                "{{\"sub\":\"{sub}\",\"iat\":{now},\"exp\":{e}}}"
-            ),
+            Some(e) => format!("{{\"sub\":\"{sub}\",\"iat\":{now},\"exp\":{e}}}"),
             None => format!("{{\"sub\":\"{sub}\",\"iat\":{now}}}"),
         };
         let payload_b64 = b64url_encode(payload.as_bytes());
@@ -1567,8 +1562,7 @@ mod tests {
     #[test]
     fn gate_refuses_missing_wrong_and_expired_tokens() {
         let _ = std::panic::catch_unwind(|| {
-            let (base, _db) =
-                serve_scratch_gated("gate", Some("gate-test-secret".to_string()));
+            let (base, _db) = serve_scratch_gated("gate", Some("gate-test-secret".to_string()));
             let now = std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
                 .map(|d| d.as_secs() as i64)
@@ -1620,17 +1614,15 @@ mod tests {
     #[test]
     fn gate_pins_alg_to_hs256() {
         let _ = std::panic::catch_unwind(|| {
-            let (base, _db) =
-                serve_scratch_gated("gatealg", Some("gate-test-secret".to_string()));
+            let (base, _db) = serve_scratch_gated("gatealg", Some("gate-test-secret".to_string()));
             let now = std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
                 .map(|d| d.as_secs() as i64)
                 .unwrap_or(0);
             // alg=none header, otherwise correctly signed: must be refused.
             let header = b64url_encode(br#"{"alg":"none","typ":"JWT"}"#);
-            let payload_b64 = b64url_encode(
-                format!("{{\"sub\":\"eve\",\"exp\":{}}}", now + 3600).as_bytes(),
-            );
+            let payload_b64 =
+                b64url_encode(format!("{{\"sub\":\"eve\",\"exp\":{}}}", now + 3600).as_bytes());
             let signing = format!("{header}.{payload_b64}");
             let sig = hmac_sha256_b64url(b"gate-test-secret", signing.as_bytes());
             let token = format!("{signing}.{sig}");
