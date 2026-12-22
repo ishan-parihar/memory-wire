@@ -935,10 +935,10 @@ curl -fsSL https://raw.githubusercontent.com/ishan-parihar/memory-wire/main/inst
 Detects `linux`/`macos` × `x86_64`/`aarch64` and refuses anything else;
 `MW_REPO`, `MW_VERSION`, `MW_INSTALL_DIR`, and `MW_LOCAL_ASSET` override the
 defaults, which resolve to this repo and its latest published release
-(`v0.6.3`, assets `memory-wire-linux-x86_64.tar.gz`,
-`memory-wire-linux-aarch64.tar.gz` and `memory-wire-linux-x86_64-musl.tar.gz`;
-no macOS asset — `libsqlite3-sys` links CoreFoundation, so those must be built
-on a Mac). `MW_LOCAL_ASSET` takes either a single `.tar.gz` or a **directory**
+(`v0.11.5`, assets `memory-wire-linux-x86_64.tar.gz`,
+`memory-wire-linux-aarch64.tar.gz` and `memory-wire-linux-x86_64-musl.tar.gz`,
+each with a `.sha256` sidecar; **no macOS asset** — `libsqlite3-sys` links
+CoreFoundation, so those must be built on a Mac). `MW_LOCAL_ASSET` takes either a single `.tar.gz` or a **directory**
 mirroring the release layout, which is how the fallback below is exercised
 offline.
 
@@ -955,14 +955,22 @@ exactly the path it always did. Measured on VPS_HOST (Debian 12, glibc 2.36):
 the probe rejected the gnu asset with the real `GLIBC_2.39` message and the
 install completed on musl. `docs/CONSISTENCY.md` §29 has the record.
 
-**The published release is `v0.6.3`.** It was published 2026-10-07T23:48:51Z
-from a local build on this machine, not by GitHub Actions. `Cargo.toml` says
-`0.6.3`; the tag and the tree drift apart whenever docs land after a cut, so
-check with `git log v0.6.3..HEAD --oneline | wc -l`. Nothing described in this
-README's `embed` paragraphs is in any published release: those shipped the
-lexical arm only, with the `embed` feature absent, and the dense arm still ships
-at weight 0.0. The tree-versus-release position is in `docs/CONSISTENCY.md` §15.2
-and `docs/VERSIONS.md` §0.
+**macOS:** there is no prebuilt asset — build from source instead:
+
+```bash
+cargo install --git https://github.com/ishan-parihar/memory-wire
+```
+
+**The published release is `v0.11.5`** (tag `a6d2cde`, published
+2026-11-27). `Cargo.toml` says `0.11.5`; the tag and the tree drift apart
+whenever docs land after a cut, so check with
+`git log v0.11.5..HEAD --oneline | wc -l`. The drift is currently **not**
+docs-only: the opt-in JWT gate for `serve` (`MEMORY_WIRE_GATE_SECRET`) and
+the hermes plugin bearer support landed after the cut, and the binary-size
+figures in [Benchmarks](#benchmarks) are measured on the tree, not on the
+published asset — a `v0.12.0` cut is required before those numbers describe
+what a downloader gets. The tree-versus-release position is in
+`docs/CONSISTENCY.md` §15.2 and `docs/VERSIONS.md` §0.
 
 **The installer wires your agent hosts for you, and lets you choose which.** It
 first runs `memory-wire connect --list`, which reports every supported host with

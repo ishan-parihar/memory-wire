@@ -8,8 +8,10 @@
 # ~/.local/bin), MW_LOCAL_ASSET=<file|dir> (install a local .tar.gz, or a
 # directory of them named as release assets, and skip the network).
 # Release assets are memory-wire-<target>.tar.gz, <target> in linux-x86_64
-# linux-x86_64-musl linux-aarch64 macos-x86_64 macos-aarch64. The musl build is
-# static and is what gets installed when the glibc build will not start.
+# linux-x86_64-musl linux-aarch64 — Linux only. The musl build is static and is
+# what gets installed when the glibc build will not start. macOS has no
+# prebuilt asset (libsqlite3-sys links CoreFoundation): the script exits with
+# the cargo-install instruction instead of 404ing on a file never published.
 #
 # Flags:
 #   --db <path>   echo the serve/daemon lines with this --db
@@ -117,6 +119,23 @@ if [ "$UNINSTALL" -eq 1 ]; then
   printf 'removed %s (database left in place at %s — delete it by hand)\n' \
     "$BIN_PATH" "${XDG_DATA_HOME:-$HOME/.local/share}/memory-wire"
   exit 0
+fi
+
+# --- macOS has no published asset ---------------------------------------------
+# Releases ship Linux targets only: libsqlite3-sys links CoreFoundation, so a
+# macOS binary must be built on a Mac. Exiting here — after --uninstall, which
+# legitimately runs on a Mac — beats fetching an asset that was never published
+# and dying on a bare 404. MW_LOCAL_ASSET still works: a self-built tarball
+# named memory-wire-macos-<arch>.tar.gz installs through the same verified path.
+if [ -z "${MW_LOCAL_ASSET:-}" ]; then
+  case "$TARGET" in
+    macos-*) die "no prebuilt macOS binary is published for memory-wire.
+  libsqlite3-sys links CoreFoundation, so releases ship Linux assets only and
+  the macOS binary must be built on a Mac. Install it from source instead:
+    cargo install --git https://github.com/$MW_REPO
+  Or build a tarball yourself and install it verified:
+    MW_LOCAL_ASSET=memory-wire-macos-$arch.tar.gz sh get-memory-wire.sh" ;;
+  esac
 fi
 
 # --- resolve version --------------------------------------------------------
