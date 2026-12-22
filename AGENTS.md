@@ -35,14 +35,14 @@ should not be eroded casually:
 | | memory-wire | Hindsight | agentmemory |
 |---|---|---|---|
 | install | one static binary, no daemon required | Python image + Postgres/pg0, optional ONNX reranker | Node runtime, detached engine + worker |
-| idle footprint | ~10.7 MiB RSS | 0.8–1.0 GB | ~6 MB heap at 1k, 316 MB at 50k |
+| idle footprint | ~12.0 MiB RSS | 0.8–1.0 GB | ~6 MB heap at 1k, 316 MB at 50k |
 | default build deps | 3 shared libraries | — | — |
 
 Three properties are load-bearing and each has been paid for:
 
 - **The default build must not gain a dependency or grow materially.** HEAD is
-  **10.65 MiB** (11,166,048 B, `target/release/memory-wire`, measured 2026-11-20
-  at `6a2a125`) with `DT_NEEDED` = 3. `v0.7.0` was 10.25 MiB
+  **10.79 MiB** (11,314,272 B, `target/release/memory-wire`, measured 2026-12-22
+  at `939912d`) with `DT_NEEDED` = 3. `v0.7.0` was 10.25 MiB
   (`eval/baseline/2026-10-13-v0.7.0/BENCH_FOOTPRINT.md`); the 9.7 MiB this line
   used to state was earlier still, and 10.25 was itself a year-old figure this
   line carried until a reviewer checked it against the binary. It happened again on

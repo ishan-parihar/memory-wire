@@ -13,7 +13,7 @@
   <!-- core -->
   <rect x="20" y="60" width="220" height="64" rx="10" fill="#1f6feb" stroke="#58a6ff" stroke-width="1.5"/>
   <text x="130" y="88" text-anchor="middle" font-family="ui-monospace,monospace" font-size="16" fill="#fff">memory-wire</text>
-  <text x="130" y="108" text-anchor="middle" font-family="ui-monospace,monospace" font-size="12" fill="#bfdbfe">10.6 MiB · 3 shared libs</text>
+  <text x="130" y="108" text-anchor="middle" font-family="ui-monospace,monospace" font-size="12" fill="#bfdbfe">10.8 MiB · 3 shared libs</text>
 
   <!-- surfaces -->
   <g font-family="ui-monospace,monospace" font-size="14" text-anchor="middle">
@@ -51,25 +51,25 @@
   <text x="1050" y="88" text-anchor="middle" font-family="ui-monospace,monospace" font-size="15" fill="#d29922">retrieval, measured</text>
   <g font-family="ui-monospace,monospace" font-size="13" fill="#e6edf3">
     <text x="940" y="118">LongMemEval-S (500 q)</text>
-    <text x="940" y="142" fill="#3fb950">R@1 83.8% · R@5 97.2%</text>
-    <text x="940" y="166" fill="#8b949e">≈ agentmemory hybrid (95.2 R@5)</text>
-    <text x="940" y="196" fill="#f85149">BEAM pool-scale: equal weight</text>
-    <text x="940" y="216" fill="#f85149">leads shipped by +3.5pp R@5</text>
-    <text x="940" y="240" fill="#8b949e">weight stays user-tunable</text>
+    <text x="940" y="140" fill="#3fb950" font-size="12">R@1 83.8% · R@5 97.2% (fitted)</text>
+    <text x="940" y="162" fill="#8b949e" font-size="12">unfitted R@5 93.0% · est. ≈94.4%</text>
+    <text x="940" y="184" fill="#8b949e" font-size="12">≈ agentmemory hybrid (95.2 R@5)</text>
+    <text x="940" y="208" fill="#f85149">BEAM pool-scale: equal weight</text>
+    <text x="940" y="228" fill="#f85149">leads shipped by +3.5pp R@5</text>
   </g>
 
   <!-- footprint strip -->
   <rect x="20" y="280" width="1160" height="88" rx="10" fill="#161b22" stroke="#30363d"/>
   <g font-family="ui-monospace,monospace" text-anchor="middle">
-    <text x="170" y="318" font-size="22" fill="#e6edf3">10.6 MiB</text>
+    <text x="170" y="318" font-size="22" fill="#e6edf3">10.8 MiB</text>
     <text x="170" y="342" font-size="12" fill="#8b949e">binary</text>
-    <text x="370" y="318" font-size="22" fill="#e6edf3">10.7 MiB</text>
+    <text x="370" y="318" font-size="22" fill="#e6edf3">12.0 MiB</text>
     <text x="370" y="342" font-size="12" fill="#8b949e">idle RSS</text>
     <text x="570" y="318" font-size="22" fill="#e6edf3">0–1</text>
     <text x="570" y="342" font-size="12" fill="#8b949e">background processes</text>
     <text x="770" y="318" font-size="22" fill="#e6edf3">3</text>
     <text x="770" y="342" font-size="12" fill="#8b949e">shared libraries</text>
-    <text x="970" y="318" font-size="22" fill="#e6edf3">~75–95×</text>
+    <text x="970" y="318" font-size="22" fill="#e6edf3">~64–80×</text>
     <text x="970" y="342" font-size="12" fill="#8b949e">smaller idle than Hindsight</text>
   </g>
 </svg>

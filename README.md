@@ -1,6 +1,6 @@
 # memory-wire
 
-**Agent memory in one 10.6 MiB binary, three shared libraries, 10.7 MiB of RSS and
+**Agent memory in one 10.8 MiB binary, three shared libraries, ≈12.0 MiB of RSS and
 no mandatory daemons** — roughly 1% of Hindsight's documented idle floor. No
 language runtime, no database server, no install step: retain/recall/reflect with
 bank isolation, FTS5 BM25 + RRF fusion and PII redaction on write, over HTTP or as
@@ -8,8 +8,8 @@ an MCP server over stdio, and over HTTP at `/mcp` on any running server. `memory
 if you want it to outlive your terminal — one process, the same binary, no
 supervisor and no lockfile.
 
-- **10.7 MiB** idle RSS · **10.6 MiB** binary · **4.2 MiB** download · **0** background processes until you ask for one
-- **97.2% R@5** / **83.8% R@1** LongMemEval-S · **60.0%** answer accuracy vs an
+- **≈12.0 MiB** idle RSS post-retain · **10.8 MiB** binary · **4.3 MiB** download · **0** background processes until you ask for one
+- **93.0% R@5** unfitted · **97.2% R@5** / **83.8% R@1** fitted LongMemEval-S · **60.0%** answer accuracy vs an
   **8.3%** closed-book floor · 100% hit-rate coding-life
 - On retrieval we are **roughly level to slightly behind** agentmemory's hybrid once
   the fitted weight is accounted for. Both numbers are in
@@ -198,23 +198,23 @@ as ranges, never as a single run.
 
 | Dimension | memory-wire (measured) | Hindsight (their install docs) | agentmemory (their SCALE.md) |
 |---|---|---|---|
-| Ship artifact | **10.6 MiB** binary — 11,141,240 B (LTO, incl. the MCP SDK over stdio *and* HTTP, the daemon and the embedded hermes plugin); **4.2 MiB** gzipped (4,447,324 B), which is what you actually download. The 8.8 MiB / 3.9 MiB this row used to state was the published **v0.8.2** asset (9,261,472 B), measured before the W0–W7 upgrade; see `docs/CONSISTENCY.md` §46 and the plan's Gate 8 | Python API image + PG/pg0 | Node 20 + iii-engine binary |
+| Ship artifact | **10.8 MiB** binary — 11,314,272 B (LTO, incl. the MCP SDK over stdio *and* HTTP, the daemon and the embedded hermes plugin); **4.3 MiB** gzipped (4,503,429 B), which is what you actually download. The 8.8 MiB / 3.9 MiB this row used to state was the published **v0.8.2** asset (9,261,472 B), measured before the W0–W7 upgrade; see `docs/CONSISTENCY.md` §46 and the plan's Gate 8 | Python API image + PG/pg0 | Node 20 + iii-engine binary |
 | Shared libraries it needs | **3**, on `linux-x86_64` — `libgcc_s.so.1`, `libm.so.6`, `libc.so.6`, all part of any glibc system. Dynamically linked, not static: `readelf -d` on the release binary lists exactly those three `NEEDED` entries and nothing else (a macOS build links `libSystem` instead, so the list is per-platform). The optional `--features embed` build needs **4** — it adds `ld-linux-x86-64.so.2` — `docs/CONSISTENCY.md` §16.6 | whole Python + `psycopg`/PG stack inside the image | Node's `libnode`, `libc`, `libstdc++`, `libm`, `libgcc_s`, `libdl`, `libpthread` |
-| Idle RSS | **10.7 MiB** post-retain (**10,716–11,080 kB** over 8 reads; 7-round mean 10,911 kB); 9.1 MiB before the first retain | **0.8–1.0 GB** full / ~100s MB slim | heap **6 MB** @1k obs |
-| RSS under load | **12.9 MiB** (13,084–13,360 kB, 3 rounds) — 5k retains + 200 recalls over HTTP, one process, sequential | **1.2–1.5 GB** full (models + ONNX arenas) | heap **316 MB** @50k obs |
+| Idle RSS | **≈12.0 MiB** post-retain (**12,196–12,412 kB**, two `bench_footprint` reads 2026-12-22 at loadavg ~10); ≈10.3 MiB before the first retain | **0.8–1.0 GB** full / ~100s MB slim | heap **6 MB** @1k obs |
+| RSS under load | **12.9 MiB** (13,084–13,360 kB, 3 rounds, 2026-09-28 — not re-measured since) — 5k retains + 200 recalls over HTTP, one process, sequential | **1.2–1.5 GB** full (models + ONNX arenas) | heap **316 MB** @50k obs |
 | Minimum box | a glibc box with **glibc ≥ 2.39** — one file to copy. SQLite is **compiled in** (`rusqlite` with `features = ["bundled"]`), so there is no database to install and nothing to run. The floor is a real constraint and it is not cosmetic: the published `linux-x86_64` asset is built on a glibc 2.44 host and **refuses to start on Ubuntu 22.04 LTS (glibc 2.35)** with ``version `GLIBC_2.39' not found``. See `docs/CONSISTENCY.md` §25 for the measurement and the `x86_64-unknown-linux-musl` static build that removes the floor entirely | **1.5 GB** full / 512 MB slim + external providers + separate DB | Node + engine + 4 ports |
-| 10k-memories storage | **2.9 MiB** (SQLite+FTS5, 3,022,848 B settled main file — 7,237,496 B while the WAL is unflushed) | Postgres + pgvector (+ reranker) | **35.7 MB** (BM25+vector) |
-| Background processes | **0**, or **1** with `memory-wire daemon start` — same binary, same 10.7 MiB idle RSS, no supervisor | API + worker + UI + DB | REST + streams + viewer + worker WS |
+| 10k-memories storage | **4.9 MiB** (SQLite+FTS5, 5,115,904 B settled main file — 9,318,288 B while the WAL is unflushed; re-measured 2026-12-22) | Postgres + pgvector (+ reranker) | **35.7 MB** (BM25+vector) |
+| Background processes | **0**, or **1** with `memory-wire daemon start` — same binary, same ≈12.0 MiB idle RSS, no supervisor | API + worker + UI + DB | REST + streams + viewer + worker WS |
 
 Hindsight rows: their `docs/developer/installation.md` (RAM table). agentmemory rows:
 their `benchmark/SCALE.md` (§1 heap + storage tables).
 
 **The RAM comparison is only true against one of the two, and the basis is named
 rather than left implicit.** Against Hindsight's 0.8–1.0 GB documented idle RSS,
-10.7 MiB is **1.1–1.4%** — roughly 75–95x smaller. Against agentmemory the
+12.0 MiB is **1.3–1.6%** — roughly 64–80x smaller. Against agentmemory the
 answer depends entirely on which of their figures you take, because it is a
 *heap* at an observation count and memory-wire is an RSS at a memory count: at
-their **50k** figure (316 MB) memory-wire is **3.4%**, and at their **1k** figure
+their **50k** figure (316 MB) memory-wire is **≈4.0%**, and at their **1k** figure
 (6 MB heap) memory-wire is **larger**, not smaller. Neither row is a
 like-for-like measurement and the table does not pretend otherwise; the honest
 summary is that memory-wire is far below both on any large-bank comparison and
@@ -271,6 +271,16 @@ as a precisely attributed delta. `docs/CONSISTENCY.md` §12.4 has the same recor
 and the honest caveat, and §11.3 has the page-cache settings that were tried and
 rejected.
 
+**Re-pinned 2026-12-22 at `939912d`.** `cargo build --release --locked` then
+`stat -c %s target/release/memory-wire` = **11,314,272 B (10.79 MiB)**,
+`readelf -d` `DT_NEEDED` = 3; `gzip -c` = 4,503,429 B (4.3 MiB). Two
+`bench_footprint` runs at loadavg ~9–11 read serve idle RSS **10,488–10,536 kB**
+and post-1-retain **12,196–12,412 kB** (≈12.0 MiB), and the 10k settled main
+file **5,115,904 B** (WAL-unflushed 9,318,288 B). The binary grew 173,032 B and
+the RSS band moved up ~1.2 MB since the 09-28 pin — the JWT-gate and MCP-HTTP
+work in between, not a change in the measurement. The under-load RSS row above
+still dates from 2026-09-28 and is marked as such in the table.
+
 **The 10k store shrank, for the first time.** 3,022,848 B (2.88 MiB) settled main
 file, **−172,032 B (−5.4%)** against the 3,194,880 B this table used to publish.
 The cause is exact and structural: FTS5 now runs `detail=none`, so the index
@@ -286,7 +296,9 @@ the settled figure is the settled one: while the process holds the file open,
 yet checkpointed is using 2.4x the settled figure. The main file reads *smaller*
 in the first state than in the second because a checkpoint copies the committed
 WAL frames back into it — the same reason `eval/SCALE_SWEEP.md` samples
-3,014,656 B mid-run.
+3,014,656 B mid-run. (That shrink record is historical: re-measured
+2026-12-22 the settled main file is 5,115,904 B — the store has grown with the
+schema changes since, which is what the re-pin paragraph above records.)
 
 **Under load.** 13,084–13,360 kB (mean 13,249 kB, 12.94 MiB) for 5,000 retains +
 200 recalls over HTTP, sequential, one process. The previous claim also carried
@@ -340,7 +352,7 @@ it is marketing.
 | | **memory-wire v0.8.0** | **agentmemory** | **Hindsight** (vectorize-io) | **MemOS** (MemTensor) | **Honcho** (plastic-labs) |
 |---|---|---|---|---|---|
 | install | one static binary; a musl build with `DT_NEEDED=0` and no glibc floor | Node runtime + detached engine + worker | Python image + Postgres/pg0 + optional ONNX reranker | Python 3.11, Docker/Helm multi-service stack | Python/FastAPI server or managed service |
-| idle footprint | **~10.7 MiB RSS · 10.6 MiB binary · 3 libs** | ~6 MB heap @1k → **316 MB @50k** | **0.8–1.0 GB** | container stack (not measured by us) | server process (not measured by us) |
+| idle footprint | **~12.0 MiB RSS · 10.8 MiB binary · 3 libs** | ~6 MB heap @1k → **316 MB @50k** | **0.8–1.0 GB** | container stack (not measured by us) | server process (not measured by us) |
 | LongMemEval-S retrieval, same protocol (measured by us) | R@5 **93.0% clean unfitted** · 97.2% fitted (marked) · ≈94.4% out-of-sample est · R@1 **83.8%** | hybrid 95.2% · BM25-only 86.2% (their harness, tuning undisclosed) | **no comparable number exists** — their published figures are LLM-judged answers | — | — |
 | LoCoMo judged accuracy (AMB `rag`) | **84.1%** (n 1540) — free-tier small reader, 15.2k ctx, **26.5 ms** retrieve | — | 92.0% — Gemini-class answerer, 36k ctx, 964 ms retrieve. **Different answerer ⇒ not comparable** to ours | — | self-reported 89.9% |
 | PrecisionMemBench (LLM-free, AMB retrieval) | **19/77, precision 0.24**, recall 0.95 — no identity machinery | — | **66/77, precision 0.85**, recall 1.00 — *with* scope filters + identity-extraction LLM at ingest | — | — |
@@ -358,8 +370,8 @@ inventory and every comparability rule lives in
 [`docs/BENCHMARK_LANDSCAPE.md`](docs/BENCHMARK_LANDSCAPE.md).
 
 **Where memory-wire wins, measured:** the only clean head-to-head in the field
-(+6.8pp R@5 over agentmemory's BM25-only arm, 93.0 vs 86.2); footprint 30–100×
-lighter idle than either parent; ~283 µs puts and 26.5 ms end-to-end retrieve
+(+6.8pp R@5 over agentmemory's BM25-only arm, 93.0 vs 86.2); footprint ~25–80×
+lighter idle than either parent at scale; ~283 µs puts and 26.5 ms end-to-end retrieve
 against Hindsight's 964 ms on the same mode; the only verified self-updating
 fleet story; MIT with no AGPL embedding cost.
 
@@ -1068,7 +1080,10 @@ install shapes pinned by golden tests.
 Not built yet: a 4-tier consolidation ladder (promote/evict/retention had no
 scheduler and no caller; the code was removed rather than left as a model of
 behaviour that does not run) · vectors at retain + stored embeddings +
-cross-encoder rerank, which would close the −2.2pp to agentmemory hybrid (the
+cross-encoder rerank, which would close the remaining ≈0.8pp honest gap to
+agentmemory's hybrid (≈94.4 vs 95.2 R@5 at the out-of-sample estimate — the
+−2.2pp this sentence carried at 0.2.0 was the unfitted equal-weight 93.0 vs
+95.2 comparison, superseded by the fitted/unfitted split above; the
 `embed` feature and its ONNX dependency are back in the tree, default-off and
 inert — `FusionWeights::vector` ships at `0.0`, so none of it is reachable from a
 request in a default build; the cosine/rank kernel is likewise unused) · a `DELETE` for a whole bank (one memory at a time only) · `tags` in
