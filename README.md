@@ -30,6 +30,10 @@ supervisor and no lockfile.
 
 **Contents** — [Benchmarks](#benchmarks) · [Footprint](#footprint-vs-competitors) · [Quick start](#quick-start) · [CLI](#cli) · [The daemon](#the-daemon) · [Install](#install) · [How it works](#how-it-works) · [Reproduce](#reproduce) · [Roadmap](#roadmap)
 
+![memory-wire architecture and measured footprint](assets/readme/hero.svg)
+
+**60-second install:** `curl -fsSL https://raw.githubusercontent.com/ishan-parihar/memory-wire/main/install/get-memory-wire.sh | sh` — downloads the release binary, verifies it, and offers to wire your agent hosts. Or build from source: `cargo build --release` (see [Quick start](#quick-start)).
+
 ## Benchmarks
 
 Official LongMemEval-S, retrieval-only (no LLM judge), same methodology as the
@@ -1087,6 +1091,12 @@ git config core.hooksPath .githooks
 Without it nothing checks what you commit. Credentials never belong in a file, a
 commit message or a memory row. [`docs/SECRETS.md`](docs/SECRETS.md) lists what is
 checked where, and what to do if a credential leaks.
+
+## License
+
+Dual-licensed under [MIT](LICENSE-MIT) OR [Apache-2.0](LICENSE-APACHE) — pick
+the one that fits your stack. `Cargo.toml` declares the same expression, so
+`cargo` and GitHub both see it.
 
 ## Subagents
 
