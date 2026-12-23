@@ -435,8 +435,7 @@ pub fn probe_server(endpoint: &str) -> ServerState {
 /// honest comparison.
 ///
 /// Quiet, with no error, whenever the question cannot be asked: no state file
-/// (a manually started `serve` cannot be identified), an unreadable one, or a
-/// platform without `/proc/<pid>/exe`.
+/// (a manually started `serve` cannot be identified) or an unreadable one.
 ///
 /// **A dead pid is NOT quiet** (corrected 2026-11-21). It used to be: the read
 /// of `/proc/<pid>/exe` failed, the `?` returned `None`, and the doctor reported
@@ -458,11 +457,11 @@ fn stale_serve_at(state: &Path, mine: &Path) -> Option<String> {
         .ok()?
         .pid;
     let Some(running) = exe_of(pid) else {
-        // No `/proc/<pid>/exe` for a pid that was read from disk moments ago
+        // No executable path for a pid that was read from disk moments ago
         // means the process is gone. Reported, not swallowed.
         return Some(format!(
             "daemon state names serve pid {pid}, but that process is not running \
-             (no /proc/{pid}/exe). `memory-wire doctor` and `daemon status` \
+             (no exe for pid {pid}). `memory-wire doctor` and `daemon status` \
              disagree: the state file is stale. Remove it with `{}` daemon stop, \
              then start the server again",
             mine.display()
@@ -523,12 +522,13 @@ fn state_names_store(state: &crate::daemon::ServeState, store: &Path) -> bool {
     }
 }
 
-/// The executable a live pid is running, via `/proc/<pid>/exe`.
+/// The executable a live pid is running.
 ///
-/// The kernel appends ` (deleted)` once the file has been swapped out from
-/// under the process — exactly the case [`stale_serve_at`] exists for — so the
-/// suffix is stripped rather than read as a different path. `None` off Linux
-/// or for a pid that is gone.
+/// Linux reads `/proc/<pid>/exe`; the kernel appends ` (deleted)` once the
+/// file has been swapped out from under the process — exactly the case
+/// [`stale_serve_at`] exists for — so the suffix is stripped rather than read
+/// as a different path. `None` for a pid that is gone.
+#[cfg(target_os = "linux")]
 fn exe_of(pid: i32) -> Option<String> {
     let exe = std::fs::read_link(format!("/proc/{pid}/exe")).ok()?;
     let raw = exe.to_string_lossy().into_owned();
@@ -536,6 +536,32 @@ fn exe_of(pid: i32) -> Option<String> {
         Some(p) => p.to_string(),
         None => raw,
     })
+}
+
+/// The executable a live pid is running, on macOS: `proc_pidpath` asks the
+/// kernel for the path directly, with no `/proc` and no new dependency —
+/// `libc` is already a direct dependency for `daemon`'s `kill(pid, 0)`.
+/// `PROC_PIDPATHINFO_MAXSIZE` (4096) is the kernel's own cap, so the buffer
+/// can never be too small; a return of 0 or less means the pid is gone, the
+/// same `None` the Linux arm reports.
+#[cfg(target_os = "macos")]
+fn exe_of(pid: i32) -> Option<String> {
+    let mut buf = vec![0u8; 4096];
+    // Safety: `proc_pidpath` writes at most `buffersize` bytes into `buf` and
+    // returns the length written, or <= 0 when the pid does not exist.
+    let n = unsafe { libc::proc_pidpath(pid, buf.as_mut_ptr().cast(), buf.len() as u32) };
+    if n <= 0 {
+        return None;
+    }
+    Some(String::from_utf8_lossy(&buf[..n as usize]).into_owned())
+}
+
+/// No way to ask the kernel for a pid's executable here, so `None` — which
+/// `stale_serve_at` reports as a dead pid. The installer's supported targets
+/// are linux and macos; this arm exists so the crate still compiles elsewhere.
+#[cfg(not(any(target_os = "linux", target_os = "macos")))]
+fn exe_of(_pid: i32) -> Option<String> {
+    None
 }
 
 /// `(bank_id, memory count)` per bank, read-only, largest first.

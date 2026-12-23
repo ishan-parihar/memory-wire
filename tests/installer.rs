@@ -129,6 +129,38 @@ fn shell() -> String {
     "sh".to_string()
 }
 
+/// A `uname` shim reporting `linux`/`x86_64`, prepended to `PATH` for every
+/// installer run.
+///
+/// The installer picks its asset candidates from `uname -s`/`uname -m`, and the
+/// fixtures below are all named `linux-x86_64*`. Without the shim a run on
+/// `linux-aarch64` or macOS asks for `memory-wire-linux-aarch64.tar.gz` (or
+/// dies on the macOS guard) and every assertion fails for a reason that has
+/// nothing to do with the installer. Reporting one fixed triple keeps the
+/// candidate list — including the `linux-x86_64` → `linux-x86_64-musl`
+/// fallback pair — identical on every runner, which is the point: the musl
+/// fallback exists only for that pair, so it can only be exercised there.
+fn uname_shim(dir: &Path) -> std::ffi::OsString {
+    let toolbin = dir.join("toolbin");
+    std::fs::create_dir_all(&toolbin).expect("toolbin dir");
+    let shim = toolbin.join("uname");
+    std::fs::write(
+        &shim,
+        "#!/bin/sh\ncase \"$1\" in -s) echo linux;; -m) echo x86_64;; *) /usr/bin/uname \"$@\";; esac\n",
+    )
+    .expect("write uname shim");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&shim, std::fs::Permissions::from_mode(0o755))
+            .expect("chmod uname shim");
+    }
+    let mut path = toolbin.into_os_string();
+    path.push(":");
+    path.push(std::env::var_os("PATH").unwrap_or_default());
+    path
+}
+
 /// Run the installer the way a user does. `--no-connect` keeps it off the
 /// network entirely — the host-wiring and skill sections are not under test, and
 /// `HOME` is redirected so nothing can reach the real one.
@@ -145,6 +177,7 @@ fn install_with(dir: &Path, assets: &Path, flags: &[&str]) -> Output {
         .env("HOME", dir)
         .env("MW_INSTALL_DIR", dir.join("bin"))
         .env("MW_LOCAL_ASSET", assets)
+        .env("PATH", uname_shim(dir))
         .output()
         .expect("spawn installer")
 }
