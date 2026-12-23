@@ -281,6 +281,15 @@ the RSS band moved up ~1.2 MB since the 09-28 pin — the JWT-gate and MCP-HTTP
 work in between, not a change in the measurement. The under-load RSS row above
 still dates from 2026-09-28 and is marked as such in the table.
 
+**Re-pinned 2026-12-23 at `13dea59` (v0.12.2).** `cargo build --release
+--locked` then `stat -c %s target/release/memory-wire` = **11,314,680 B
+(10.79 MiB)**, `gzip -c` = 4,503,545 B (4.3 MiB) — +408 B / +116 B over the
+`939912d` pin, all of it the `doctor` pid-exe lookup and test changes since.
+The **published** `linux-x86_64` asset is stripped in CI and measures
+**9,668,616 B** inside a **4,259,430 B** `.tar.gz`; the other three OS/arch
+assets are `linux-aarch64` 3,893,263 B, `macos-x86_64` 3,963,308 B and
+`macos-aarch64` 3,674,425 B (tarball bytes, `gh release view v0.12.2`).
+
 **The 10k store shrank, for the first time.** 3,022,848 B (2.88 MiB) settled main
 file, **−172,032 B (−5.4%)** against the 3,194,880 B this table used to publish.
 The cause is exact and structural: FTS5 now runs `detail=none`, so the index
@@ -935,10 +944,11 @@ curl -fsSL https://raw.githubusercontent.com/ishan-parihar/memory-wire/main/inst
 Detects `linux`/`macos` × `x86_64`/`aarch64` and refuses anything else;
 `MW_REPO`, `MW_VERSION`, `MW_INSTALL_DIR`, and `MW_LOCAL_ASSET` override the
 defaults, which resolve to this repo and its latest published release
-(`v0.11.5`, assets `memory-wire-linux-x86_64.tar.gz`,
-`memory-wire-linux-aarch64.tar.gz` and `memory-wire-linux-x86_64-musl.tar.gz`,
-each with a `.sha256` sidecar; **no macOS asset** — `libsqlite3-sys` links
-CoreFoundation, so those must be built on a Mac). `MW_LOCAL_ASSET` takes either a single `.tar.gz` or a **directory**
+(`v0.12.2`, assets `memory-wire-linux-x86_64.tar.gz`,
+`memory-wire-linux-aarch64.tar.gz`, `memory-wire-macos-x86_64.tar.gz` and
+`memory-wire-macos-aarch64.tar.gz`, each with a `.sha256` sidecar;
+`memory-wire-linux-x86_64-musl.tar.gz` is published separately by
+`musl-build.yml` and is not on every tag). `MW_LOCAL_ASSET` takes either a single `.tar.gz` or a **directory**
 mirroring the release layout, which is how the fallback below is exercised
 offline.
 
@@ -948,28 +958,31 @@ built on glibc 2.44 and needs **≥ 2.39**, so on an older host it downloads,
 verifies, installs, and dies on first run with ``GLIBC_2.39 not found`` — having
 printed success. The installer now runs `--version` against the staged copy
 before it is allowed anywhere near the install path, and on failure tries
-`memory-wire-linux-x86_64-musl.tar.gz`, which is static and has no floor. If
+`memory-wire-linux-x86_64-musl.tar.gz` (published by `musl-build.yml`; not on
+every tag — `v0.12.2` does not carry it), which is static and has no floor. If
 every candidate fails the error names the glibc requirement and both candidates.
 The gnu asset is still tried first on every platform, so a healthy host takes
 exactly the path it always did. Measured on VPS_HOST (Debian 12, glibc 2.36):
 the probe rejected the gnu asset with the real `GLIBC_2.39` message and the
 install completed on musl. `docs/CONSISTENCY.md` §29 has the record.
 
-**macOS:** there is no prebuilt asset — build from source instead:
+**macOS:** prebuilt assets ship for both `macos-aarch64` (Apple Silicon) and
+`macos-x86_64` (Intel) since `v0.12.2` — the same one-liner works unchanged:
 
 ```bash
-cargo install --git https://github.com/ishan-parihar/memory-wire
+curl -fsSL https://raw.githubusercontent.com/ishan-parihar/memory-wire/main/install/get-memory-wire.sh | sh
 ```
 
-**The published release is `v0.11.5`** (tag `a6d2cde`, published
-2026-11-27). `Cargo.toml` says `0.11.5`; the tag and the tree drift apart
+Building from source still works: `cargo install --git https://github.com/ishan-parihar/memory-wire`.
+
+**The published release is `v0.12.2`** (tag `13dea59`, published
+2026-12-23) with all four OS/arch assets plus `.sha256` sidecars. `Cargo.toml`
+says `0.12.2`; the tag and the tree drift apart
 whenever docs land after a cut, so check with
-`git log v0.11.5..HEAD --oneline | wc -l`. The drift is currently **not**
-docs-only: the opt-in JWT gate for `serve` (`MEMORY_WIRE_GATE_SECRET`) and
-the hermes plugin bearer support landed after the cut, and the binary-size
-figures in [Benchmarks](#benchmarks) are measured on the tree, not on the
-published asset — a `v0.12.0` cut is required before those numbers describe
-what a downloader gets. The tree-versus-release position is in
+`git log v0.12.2..HEAD --oneline | wc -l`. The binary-size
+figures in [Benchmarks](#benchmarks) are measured on the unstripped tree
+binary, not on the stripped release asset — a fresh `stat` is the check, not
+this paragraph. The tree-versus-release position is in
 `docs/CONSISTENCY.md` §15.2 and `docs/VERSIONS.md` §0.
 
 **The installer wires your agent hosts for you, and lets you choose which.** It
