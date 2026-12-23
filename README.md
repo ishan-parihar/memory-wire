@@ -948,7 +948,8 @@ defaults, which resolve to this repo and its latest published release
 `memory-wire-linux-aarch64.tar.gz`, `memory-wire-macos-x86_64.tar.gz` and
 `memory-wire-macos-aarch64.tar.gz`, each with a `.sha256` sidecar;
 `memory-wire-linux-x86_64-musl.tar.gz` is published separately by
-`musl-build.yml` and is not on every tag). `MW_LOCAL_ASSET` takes either a single `.tar.gz` or a **directory**
+`musl-build.yml` — `v0.12.2` carries it as a 4,634,935 B tarball with a
+`.sha256` sidecar, but not every tag does). `MW_LOCAL_ASSET` takes either a single `.tar.gz` or a **directory**
 mirroring the release layout, which is how the fallback below is exercised
 offline.
 
@@ -958,8 +959,9 @@ built on glibc 2.44 and needs **≥ 2.39**, so on an older host it downloads,
 verifies, installs, and dies on first run with ``GLIBC_2.39 not found`` — having
 printed success. The installer now runs `--version` against the staged copy
 before it is allowed anywhere near the install path, and on failure tries
-`memory-wire-linux-x86_64-musl.tar.gz` (published by `musl-build.yml`; not on
-every tag — `v0.12.2` does not carry it), which is static and has no floor. If
+`memory-wire-linux-x86_64-musl.tar.gz` (published by `musl-build.yml`;
+`v0.12.2` carries it — 4,634,935 B + `.sha256` — but not every tag does),
+which is static and has no floor. If
 every candidate fails the error names the glibc requirement and both candidates.
 The gnu asset is still tried first on every platform, so a healthy host takes
 exactly the path it always did. Measured on VPS_HOST (Debian 12, glibc 2.36):
