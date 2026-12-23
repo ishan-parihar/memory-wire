@@ -39,12 +39,20 @@ jobs:
         include:
           - target: linux-x86_64
             os: ubuntu-latest
+            clippy_all_features: 'true'
           - target: linux-aarch64
             os: ubuntu-24.04-arm
+            clippy_all_features: 'true'
+          # ort-sys@2.0.0-rc.13 (pulled in by --all-features -> embed) ships no
+          # prebuilt binary for x86_64-apple-darwin, so --all-features cannot
+          # compile on this leg. Release builds use default features and never
+          # compile ort, so the leg lints the exact shipped feature set.
           - target: macos-x86_64
             os: macos-15-intel
+            clippy_all_features: 'false'
           - target: macos-aarch64
             os: macos-latest
+            clippy_all_features: 'true'
     steps:
       - uses: actions/checkout@v4
 
@@ -61,7 +69,11 @@ jobs:
       - name: Verify it actually builds and passes tests before shipping it
         run: |
           cargo test --locked
-          cargo clippy --all-targets --all-features --locked -- -D warnings
+          if [ "${{ matrix.clippy_all_features }}" = "true" ]; then
+            cargo clippy --all-targets --all-features --locked -- -D warnings
+          else
+            cargo clippy --all-targets --locked -- -D warnings
+          fi
 
       - name: Build the release binary
         run: cargo build --release --locked
