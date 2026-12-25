@@ -2970,7 +2970,7 @@ url = "http://127.0.0.1:8888/mcp/golden""#,
   "mcpServers": {{
     "browseros-neo": {{ "type": "http", "url": "http://127.0.0.1:9211/mcp" }},
     "sourcehound": {{ "type": "stdio", "command": "sourcehound", "args": ["mcp"] }},
-    "cloakctl": {{ "type": "stdio", "command": "/home/ishanp/.local/bin/cloakctl-mcp", "args": [] }}
+    "cloakctl": {{ "type": "stdio", "command": "/home/user/.local/bin/cloakctl-mcp", "args": [] }}
   }}
 }}
 "#
@@ -3017,7 +3017,7 @@ url = "http://127.0.0.1:8888/mcp/golden""#,
         );
         assert_eq!(
             doc["mcpServers"]["cloakctl"]["command"],
-            json!("/home/ishanp/.local/bin/cloakctl-mcp"),
+            json!("/home/user/.local/bin/cloakctl-mcp"),
             "a foreign entry must survive intact: {doc}"
         );
         assert_eq!(

@@ -1,5 +1,5 @@
 # Experiment configuration — auto-generated, do not edit
-# To reproduce: ./scripts/run_halumem_eval.sh --env .env.memory-wire-halumem-dated --replay /home/ishanp/Documents/github/my-projects/agentic-utility/memory/_audit_scratch/omnimevaleval/results/halumem/memory-wire-mw_h12_dated_medium
+# To reproduce: ./scripts/run_halumem_eval.sh --env .env.memory-wire-halumem-dated --replay $HOME/Documents/github/my-projects/agentic-utility/memory/_audit_scratch/omnimevaleval/results/halumem/memory-wire-mw_h12_dated_medium
 RUN_TIMESTAMP="2026-10-17 05:33:49 IST"
 ENV_FILE_BASENAME=.env.memory-wire-halumem-dated
 LIB="memory-wire"
